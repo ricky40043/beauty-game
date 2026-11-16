@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   createQuestion,
@@ -247,6 +247,49 @@ const revert = async (question: AdminQuestion) => {
 const imageSrc = (question: AdminQuestion) =>
   question.imageUrl ? `${question.imageUrl}?v=${version.value}` : ''
 
+// ── 看大圖 ───────────────────────────────────────────────
+// 縮圖看不出圖糊不糊、主角有沒有在畫面裡，所以點一下用主畫面對照原圖時同樣的大小放大。
+// 可以左右切換，一口氣把整批匯入的圖檢查完。
+
+const previewId = ref(0)
+const previewSize = ref({ width: 0, height: 0 })
+const withImage = computed(() => visible.value.filter((q) => q.imageUrl))
+const previewIndex = computed(() => withImage.value.findIndex((q) => q.id === previewId.value))
+const previewing = computed(() => withImage.value[previewIndex.value] ?? null)
+
+const showPreview = (id: number) => {
+  previewSize.value = { width: 0, height: 0 }
+  previewId.value = id
+}
+
+const stepPreview = (delta: number) => {
+  const list = withImage.value
+  if (previewIndex.value < 0 || list.length < 2) return
+  showPreview(list[(previewIndex.value + delta + list.length) % list.length].id)
+}
+
+const onPreviewLoad = (event: Event) => {
+  const img = event.target as HTMLImageElement
+  previewSize.value = { width: img.naturalWidth, height: img.naturalHeight }
+}
+
+/** 長邊不到這個像素數，投到電視上通常看得出糊 */
+const SMALL_IMAGE_PX = 600
+const previewTooSmall = computed(() => {
+  const longSide = Math.max(previewSize.value.width, previewSize.value.height)
+  return longSide > 0 && longSide < SMALL_IMAGE_PX
+})
+
+const onPreviewKey = (event: KeyboardEvent) => {
+  if (!previewing.value || editorOpen.value) return
+  if (event.key === 'Escape') previewId.value = 0
+  else if (event.key === 'ArrowLeft') stepPreview(-1)
+  else if (event.key === 'ArrowRight') stepPreview(1)
+}
+
+onMounted(() => window.addEventListener('keydown', onPreviewKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onPreviewKey))
+
 // ── 題目包：整批匯入／下載 ────────────────────────────────
 
 const packBusy = ref(false)
@@ -445,16 +488,28 @@ const imitateCount = computed(() => questions.value.filter((q) => q.mode === 'im
         class="card flex gap-4"
         :class="{ 'opacity-50': question.disabled }"
       >
-        <div
-          class="grid h-28 w-36 shrink-0 place-items-center overflow-hidden rounded-2xl bg-slate-900/70"
+        <button
+          v-if="question.imageUrl"
+          class="group relative grid h-28 w-36 shrink-0 cursor-zoom-in place-items-center overflow-hidden rounded-2xl bg-slate-900/70"
+          title="點一下放大"
+          @click="showPreview(question.id)"
         >
           <img
-            v-if="question.imageUrl"
             :src="imageSrc(question)"
             :alt="`第 ${question.id} 題的示範圖`"
             class="max-h-full max-w-full object-contain"
           />
-          <span v-else class="text-xs text-slate-600">沒有圖</span>
+          <span
+            class="absolute bottom-1 right-1 rounded-full bg-slate-950/80 px-2 py-0.5 text-[11px] text-slate-200 opacity-70 transition group-hover:opacity-100"
+          >
+            🔍 放大
+          </span>
+        </button>
+        <div
+          v-else
+          class="grid h-28 w-36 shrink-0 place-items-center overflow-hidden rounded-2xl bg-slate-900/70"
+        >
+          <span class="text-xs text-slate-600">沒有圖</span>
         </div>
 
         <div class="flex min-w-0 flex-1 flex-col">
@@ -554,6 +609,52 @@ const imitateCount = computed(() => questions.value.filter((q) => q.mode === 'im
       內建題目是編譯在程式裡的，不能改也不能刪，但可以「停用」讓它不再被抽到。<br />
       你新增的題目與上傳的圖存在伺服器磁碟上。容器化部署若沒掛持久磁碟，重新部署會消失。
     </p>
+
+    <!-- 看大圖：大小跟主畫面全螢幕對照原圖時一樣，方便檢查糊不糊、位置對不對 -->
+    <div
+      v-if="previewing"
+      class="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-slate-950/95 p-6 sm:p-8"
+      @click="previewId = 0"
+    >
+      <p class="text-center text-xl font-bold sm:text-2xl">{{ previewing.text }}</p>
+      <img
+        :key="previewing.id"
+        :src="imageSrc(previewing)"
+        :alt="`第 ${previewing.id} 題的示範圖`"
+        class="max-h-[70vh] max-w-full rounded-3xl object-contain"
+        @load="onPreviewLoad"
+      />
+      <p v-if="previewing.credit" class="max-w-full truncate text-xs text-slate-500">
+        圖片：{{ previewing.credit }}
+      </p>
+      <p class="text-xs" :class="previewTooSmall ? 'text-amber-300' : 'text-slate-500'">
+        #{{ previewing.id }} · 第 {{ previewIndex + 1 }} / {{ withImage.length }} 張
+        <template v-if="previewSize.width">
+          · 原圖 {{ previewSize.width }}×{{ previewSize.height }} px
+        </template>
+        <template v-if="previewTooSmall">· 原圖偏小，投到大螢幕會糊，建議換一張</template>
+      </p>
+      <div class="flex flex-wrap items-center justify-center gap-2" @click.stop>
+        <button class="btn-ghost px-4 py-2 text-sm" :disabled="withImage.length < 2" @click="stepPreview(-1)">
+          ← 上一張
+        </button>
+        <label class="btn-ghost cursor-pointer px-4 py-2 text-sm" :class="{ 'opacity-50': busyId === previewing.id }">
+          換圖
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/svg+xml"
+            class="hidden"
+            :disabled="busyId === previewing.id"
+            @change="pick(previewing, $event)"
+          />
+        </label>
+        <button class="btn-ghost px-4 py-2 text-sm" :disabled="withImage.length < 2" @click="stepPreview(1)">
+          下一張 →
+        </button>
+        <button class="btn-ghost px-4 py-2 text-sm" @click="previewId = 0">關閉</button>
+      </div>
+      <p class="text-xs text-slate-600">鍵盤 ← → 切換、Esc 關閉，點空白處也會關</p>
+    </div>
 
     <!-- 新增／編輯題目 -->
     <div
