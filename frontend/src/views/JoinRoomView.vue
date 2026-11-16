@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { fetchRoom } from '@/services/api'
 import { useSocketStore } from '@/stores/socket'
 import { useUIStore } from '@/stores/ui'
+import { MODE_LABELS, type GameMode } from '@/types'
 
 const props = defineProps<{ roomId?: string }>()
 
@@ -158,7 +159,7 @@ onBeforeUnmount(stopScan)
 
       <p v-if="checking" class="mt-2 text-xs text-slate-400">查詢房間中…</p>
       <p v-else-if="roomInfo" class="mt-2 text-xs text-emerald-300">
-        找到房間：{{ roomInfo.hostName }} 的{{ roomInfo.mode === 'group' ? '團體' : '單人' }}場
+        找到房間：{{ roomInfo.hostName }} 的{{ MODE_LABELS[roomInfo.mode as GameMode] ?? '單人' }}場
       </p>
 
       <label v-if="roomInfo?.requireNickname" class="mt-4 block">

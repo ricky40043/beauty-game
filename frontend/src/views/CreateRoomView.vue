@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import QuestionPicker from '@/components/QuestionPicker.vue'
 import { useSocketStore } from '@/stores/socket'
@@ -9,7 +9,8 @@ import OpeningSettings from '@/components/OpeningSettings.vue'
 import RandomSettings from '@/components/RandomSettings.vue'
 import ResultSecondsField from '@/components/ResultSecondsField.vue'
 import VoteSettingsField from '@/components/VoteSettingsField.vue'
-import type { RoomSetup } from '@/types'
+import { fetchQuestionBank } from '@/services/api'
+import { categoriesFor, type GameMode, type RoomSetup } from '@/types'
 
 const router = useRouter()
 const socket = useSocketStore()
@@ -38,6 +39,32 @@ const setup = reactive<RoomSetup>({
 
 const submitting = ref(false)
 
+const MODE_CARDS: { key: GameMode; emoji: string; label: string; hint: string }[] = [
+  { key: 'solo', emoji: '🙋', label: '單人', hint: '每個人各自拍一張，比誰最會擺。' },
+  { key: 'group', emoji: '👯', label: '團體', hint: '全場一起入鏡的合體照，得獎全員加分。' },
+  { key: 'imitate', emoji: '🎭', label: '模仿', hint: '主畫面秀出一張圖，比誰把表情學得最像。' },
+]
+
+// 模仿模式的題目都帶圖、沒有內建題，全部來自後台。題庫是空的就開不了，
+// 與其讓房主開出一間沒題目的房，在這裡先講清楚要去後台匯入。
+const imitateCount = ref<number | null>(null)
+const imitateEmpty = computed(() => setup.mode === 'imitate' && imitateCount.value === 0)
+
+watch(
+  () => setup.mode,
+  async (mode) => {
+    // 另一個模式勾的分類在這個模式不存在，留著會抽不到題
+    setup.categories = setup.categories.filter((c) => categoriesFor(mode).includes(c))
+    setup.questionIds = []
+
+    if (mode !== 'imitate') return
+    try {
+      imitateCount.value = (await fetchQuestionBank('imitate')).length
+    } catch {
+      imitateCount.value = null // 查不到就不擋，交給伺服器
+    }
+  },
+)
 
 const customCount = computed(() => setup.questionIds.length + setup.customQuestions.length)
 
@@ -47,6 +74,10 @@ const canSubmit = computed(() => {
 })
 
 const create = () => {
+  if (imitateEmpty.value) {
+    ui.showError('模仿題庫還是空的，請先到後台匯入題目包')
+    return
+  }
   if (!canSubmit.value) {
     ui.showError('自選題目模式至少要選一題')
     return
@@ -69,39 +100,35 @@ const create = () => {
       <!-- 模式 -->
       <section class="card">
         <h2 class="font-bold">遊戲模式</h2>
-        <div class="mt-3 grid grid-cols-2 gap-3">
+        <div class="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
           <button
-            class="rounded-2xl border p-4 text-left transition"
+            v-for="card in MODE_CARDS"
+            :key="card.key"
+            class="rounded-2xl border p-3 text-left transition sm:p-4"
             :class="
-              setup.mode === 'solo'
+              setup.mode === card.key
                 ? 'border-blush-400 bg-blush-500/15'
                 : 'border-white/10 bg-white/5 hover:bg-white/10'
             "
-            @click="setup.mode = 'solo'"
+            @click="setup.mode = card.key"
           >
-            <div class="text-2xl">🙋</div>
-            <div class="mt-1 font-bold">單人</div>
-            <p class="mt-1 text-xs leading-relaxed text-slate-400">
-              每個人各自拍一張，比誰最會擺。
-            </p>
-          </button>
-
-          <button
-            class="rounded-2xl border p-4 text-left transition"
-            :class="
-              setup.mode === 'group'
-                ? 'border-blush-400 bg-blush-500/15'
-                : 'border-white/10 bg-white/5 hover:bg-white/10'
-            "
-            @click="setup.mode = 'group'"
-          >
-            <div class="text-2xl">👯</div>
-            <div class="mt-1 font-bold">團體</div>
-            <p class="mt-1 text-xs leading-relaxed text-slate-400">
-              全場一起入鏡的合體照，得獎全員加分。
-            </p>
+            <div class="text-2xl">{{ card.emoji }}</div>
+            <div class="mt-1 font-bold">{{ card.label }}</div>
+            <p class="mt-1 text-xs leading-relaxed text-slate-400">{{ card.hint }}</p>
           </button>
         </div>
+
+        <p
+          v-if="imitateEmpty"
+          class="mt-3 rounded-xl bg-amber-500/15 px-3 py-2 text-xs leading-relaxed text-amber-100"
+        >
+          模仿題庫還是空的。模仿題每一題都要配一張圖，請先到
+          <RouterLink to="/admin" class="font-bold underline">後台</RouterLink>
+          匯入題目包（或自己新增題目並上傳圖片），再回來開房。
+        </p>
+        <p v-else-if="setup.mode === 'imitate' && imitateCount" class="mt-3 text-xs text-slate-500">
+          模仿題庫目前有 {{ imitateCount }} 題。
+        </p>
       </section>
 
       <!-- 出題方式 -->
@@ -212,7 +239,7 @@ const create = () => {
         </button>
       </section>
 
-      <button class="btn-primary w-full py-4 text-lg" :disabled="submitting" @click="create">
+      <button class="btn-primary w-full py-4 text-lg" :disabled="submitting || imitateEmpty" @click="create">
         {{ submitting ? '建立中…' : '建立房間' }}
       </button>
     </div>

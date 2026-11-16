@@ -9,9 +9,25 @@ import (
 type GameMode string
 
 const (
-	ModeSolo  GameMode = "solo"  // 單人：每人各自拍一張
-	ModeGroup GameMode = "group" // 團體：全場合體照，任何人都能代表上傳
+	ModeSolo    GameMode = "solo"    // 單人：每人各自拍一張
+	ModeGroup   GameMode = "group"   // 團體：全場合體照，任何人都能代表上傳
+	ModeImitate GameMode = "imitate" // 模仿：主畫面秀一張圖，每個人各自模仿上面的表情
 )
+
+// ParseMode 把外部傳進來的字串轉成遊戲模式，認不得的一律當單人
+func ParseMode(raw string) GameMode {
+	switch GameMode(raw) {
+	case ModeGroup:
+		return ModeGroup
+	case ModeImitate:
+		return ModeImitate
+	default:
+		return ModeSolo
+	}
+}
+
+// IsIndividual 每個人各自交一張的模式（單人、模仿）。團體模式是全場共用一張
+func (m GameMode) IsIndividual() bool { return m != ModeGroup }
 
 // RoomStatus 房間狀態
 type RoomStatus string
@@ -40,7 +56,16 @@ const (
 	CategoryChristmas  = "christmas"  // 聖誕市集
 	CategoryGroup      = "group"      // 團體合體照
 	CategoryCustom     = "custom"     // 房主自訂
+
+	// 模仿模式專用的四個分類
+	CategoryImClassic  = "im_classic"  // 經典表情篇（名畫、老照片）
+	CategoryImAnime    = "im_anime"    // 動漫篇
+	CategoryImStar     = "im_star"     // 明星篇
+	CategoryImSurprise = "im_surprise" // 驚訝表情篇
 )
+
+// ImitateCategories 模仿模式的分類，順序即後台與建房頁的顯示順序
+var ImitateCategories = []string{CategoryImClassic, CategoryImAnime, CategoryImStar, CategoryImSurprise}
 
 // Question 題目
 type Question struct {
@@ -50,6 +75,8 @@ type Question struct {
 	Difficulty int      `json:"difficulty"` // 1 基礎、2 進階
 	Mode       GameMode `json:"mode"`
 	IsCustom   bool     `json:"isCustom"`
+	// Credit 示範圖的出處（作者／授權）。CC 授權的圖必須標示來源，主畫面會顯示在圖片下方
+	Credit string `json:"credit,omitempty"`
 }
 
 // Player 玩家（房主不算玩家，房主只負責主畫面與評選）
@@ -216,8 +243,11 @@ var PracticeQuestion = Question{
 
 // DefaultPracticeText 主持人沒指定試玩題時用的題目：要簡單到不用想，重點是確認相機沒問題
 func DefaultPracticeText(mode GameMode) string {
-	if mode == ModeGroup {
+	switch mode {
+	case ModeGroup:
 		return "全員一起比 YA"
+	case ModeImitate:
+		return "做出你最驚訝的表情"
 	}
 	return "比出小愛心"
 }

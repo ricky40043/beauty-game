@@ -4,6 +4,7 @@ import router from '@/router'
 import { useGameStore } from './game'
 import { useUIStore } from './ui'
 import { emit } from '@/utils/bus'
+import { categoriesFor } from '@/types'
 import type { RoomSetup, StoredSession, WebSocketMessage } from '@/types'
 
 const SESSION_KEY = 'beauty_game_session'
@@ -310,6 +311,7 @@ export const useSocketStore = defineStore('socket', () => {
           text: data.text,
           category: data.category,
           difficulty: data.difficulty,
+          credit: data.credit || '',
           questionIndex: data.questionIndex,
           questionNum: data.questionNum,
           totalQuestions: data.totalQuestions,
@@ -492,6 +494,7 @@ export const useSocketStore = defineStore('socket', () => {
         text: data.question.text,
         category: data.question.category,
         difficulty: data.question.difficulty,
+        credit: data.question.credit || '',
         questionIndex: data.currentQuestion,
         questionNum: data.currentQuestion + 1,
         totalQuestions: data.totalQuestions,
@@ -563,7 +566,7 @@ export const useSocketStore = defineStore('socket', () => {
       questionMode: setup.questionMode,
       questionIds: setup.questionIds,
       customQuestions: setup.customQuestions,
-      categories: setup.mode === 'solo' ? setup.categories : [],
+      categories: setup.categories.filter((c) => categoriesFor(setup.mode).includes(c)),
       maxWinners: setup.maxWinners,
       resultSeconds: setup.resultSeconds,
       voteMode: setup.voteMode,

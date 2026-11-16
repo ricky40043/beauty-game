@@ -41,6 +41,7 @@ cd frontend && npm run type-check
 - `internal/storage/photo_store.go` — 記憶體照片庫，magic bytes 驗格式，per-room 張數與容量配額
 - `internal/examples/` — 題目示範圖。`figure.go` 是火柴人 SVG 產生器（肢體用 polyline 畫出關節，頭與臉最後畫才不會被手臂穿過），`scenes.go` 是 22 題團體題的站位設定，`store.go` 是房主自訂圖的磁碟覆寫層
 - `internal/handlers/example_handler.go` — 示範圖讀取（自訂圖優先、退回內建、都沒有 404）與後台上傳/刪除
+- `internal/handlers/pack_handler.go` — 題目包（zip：`pack.json` + 圖片）的匯出與匯入，見「模仿模式與題目包」
 - `internal/names/names.go` — 免取名模式的「形容詞 + 動物 + emoji」暱稱產生器
 
 **入口：** `cmd/main.go` — config → photoStore → services → Hub → Gin routes → graceful shutdown
@@ -78,7 +79,7 @@ cd frontend && npm run type-check
 | 2001~2025 | 內建團體題 |
 | 9000+ | 房主建房時臨時打的題目（不落地，只存在該房間） |
 | 9999 | 試玩題 |
-| 30000+ | 後台新增的自訂題（落地） |
+| 30000+ | 後台新增的自訂題（落地）。**模仿模式的題目全部在這一段**，沒有內建題 |
 
 `questions.json` 存了 `nextId` 並且只增不減。**不能改用「現有最大值 +1」** ——
 示範圖是以題號當檔名，編號被回收的話新題目會接到上一題留下來的圖。
@@ -100,6 +101,32 @@ cd frontend && npm run type-check
 後台在 `/admin`，寫入操作由 `ADMIN_TOKEN` 保護（未設則不驗證）。自訂圖寫到 `EXAMPLE_DIR` 磁碟 —— 這是刻意的：示範圖屬於「內容設定」，重啟後應該還在；玩家拍的照片仍然只在記憶體、不落地。
 
 **不從網路抓圖**：版權素材不可打包進會對外部署的 App，內建圖一律程式自己畫。
+模仿模式要用的角色圖、明星照因此**不進 Git**（這個 repo 是公開的），一律由房主在後台用題目包匯入。
+
+## 模仿模式與題目包
+
+第三種模式 `imitate`（`models.ModeImitate`）：每一題配一張圖，大家模仿圖裡的表情。
+計分與「全員交完自動收桌」跟單人模式一樣 —— 判斷一律用 `GameMode.IsIndividual()`，不要寫 `== ModeSolo`。
+
+- **沒有內建題**。題目全部是後台自訂題（30000+），圖就是該題的示範圖（`{EXAMPLE_DIR}/{id}.jpg`）。
+  題庫是空的時建房頁會擋下來並指到後台；新部署的環境要先匯入題目包才能開模仿房
+- 分類四個：`im_classic` 經典表情篇、`im_anime` 動漫篇、`im_star` 明星篇、`im_surprise` 驚訝表情篇
+- `Question.Credit`（選填，上限 120 字）是圖片出處，主畫面與後台會以小字顯示在圖片下方
+- 主畫面拍照中把圖放大顯示，評選時縮在題目旁邊、點一下全螢幕對照；手機端是相機上方的縮圖、點一下放大
+
+**題目包**是一個 zip：根目錄（或唯一的一層資料夾裡）一份 `pack.json`，旁邊放圖片。
+
+```json
+{ "version": 1, "name": "…", "mode": "imitate",
+  "questions": [{ "text": "魯夫：咧嘴大笑", "category": "im_anime", "credit": "…", "image": "images/luffy.jpg" }] }
+```
+
+- `GET /api/admin/pack?mode=imitate` 匯出（不給 mode 就是全部自訂題；沒有題目回 404），格式與匯入相同，可拿來備份或搬家
+- `POST /api/admin/pack`（multipart 欄位 `pack`）匯入。以「模式 + 題目文字」比對：題庫沒有的新增，
+  已經有的只更新分類／出處並換圖，所以同一包重複匯入不會長出重複題
+- 上限：zip 64MB、500 題、每張圖 4MB（跟單張上傳同一個 `examples.MaxOverrideBytes`）、`pack.json` 2MB。
+  缺圖、圖太大、格式不對只會列在回應的 `warnings`，不會擋下整包
+- 讀 zip 內的檔案一律走 `readZipEntry` 的 `LimitReader`，不能相信標頭寫的大小
 
 ## 試玩回合
 
@@ -160,7 +187,7 @@ cd frontend && npm run type-check
 
 **Server → Client：** `ROOM_CREATED`、`JOIN_SUCCESS`、`PLAYER_JOINED/LEFT/DISCONNECTED/REJOINED/RENAMED`、`ROOM_STATUS`、`REJOIN_SUCCESS`、`SETTINGS_UPDATED`、`GAME_INTRO`、`GAME_STARTED`、`NEW_QUESTION`、`TIMER_UPDATE`、`PHOTO_SUBMITTED`、`PHOTO_ACCEPTED`、`ROUND_CLOSED`、`VOTING_STARTED`、`VOTES_UPDATED`、`VOTE_ACCEPTED`、`ROUND_RESULT`、`GAME_FINISHED`、`ROOM_RESET_TO_LOBBY`、`ROOM_CLOSED`、`HOST_DISCONNECTED/RECONNECTED`、`ERROR`、`PONG`
 
-**REST 端點：** `/api/health`、`/api/rooms/:roomId/winners.zip`（每題第 1 名打包）、`/api/questions`、`/api/questions/:id/example`、`/api/rooms/:roomId`、`/api/rooms/:roomId/photos`、`/api/photos/:photoId`、`/api/admin/examples`、`/api/admin/questions/:id/example`
+**REST 端點：** `/api/health`、`/api/rooms/:roomId/winners.zip`（每題第 1 名打包）、`/api/questions`、`/api/questions/:id/example`、`/api/rooms/:roomId`、`/api/rooms/:roomId/photos`、`/api/photos/:photoId`、`/api/admin/examples`、`/api/admin/questions/:id/example`、`/api/admin/pack`（題目包匯出／匯入）
 
 **照片不走 WebSocket。** 前端壓縮後 `POST /api/rooms/:roomId/photos`（multipart，欄位 `photo`）拿到 `photoId`，再用 `SUBMIT_PHOTO` 送 id；`maxMessageSize` 因此只有 8KB。
 
@@ -168,6 +195,7 @@ cd frontend && npm run type-check
 
 會寫進磁碟的只有 `{EXAMPLE_DIR}` 底下的自訂題目（`questions.json`）與自訂示範圖，
 兩者都被題數綁住：題目每筆約 150 bytes、示範圖每題最多一張且上限 4MB。不會無限成長。
+模仿模式每題都有圖，所以磁碟用量會明顯比以前大（99 題約 15MB）。
 
 玩家照片只在記憶體，每間房有 `MAX_ROOM_PHOTOS` 與 `MAX_ROOM_BYTES` 上限
 （程式預設 300 張 / 80MB，地端 compose 放大到 400 張 / 512MB）。

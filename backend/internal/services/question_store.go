@@ -189,7 +189,26 @@ func sanitizeQuestionText(text string) string {
 	return cleaned
 }
 
+// sanitizeCredit 圖片出處只是一行小字，換行拿掉、長度壓在 120 字內
+func sanitizeCredit(credit string) string {
+	cleaned := strings.TrimSpace(strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(credit))
+	if runes := []rune(cleaned); len(runes) > 120 {
+		cleaned = string(runes[:120])
+	}
+	return cleaned
+}
+
 func normalizeCategory(category string, mode models.GameMode) string {
+	// 模仿模式有自己的一組分類，跟拍照題的分類不混用
+	if mode == models.ModeImitate {
+		for _, known := range models.ImitateCategories {
+			if category == known {
+				return category
+			}
+		}
+		return models.CategoryImClassic
+	}
+
 	known := map[string]bool{
 		models.CategoryExpression: true,
 		models.CategoryImitate:    true,
@@ -213,16 +232,14 @@ func normalizeCategory(category string, mode models.GameMode) string {
 	return models.CategoryCustom
 }
 
-// Add 新增一題，回傳含編號的完整題目
-func (s *QuestionStore) Add(text string, mode models.GameMode, category string, difficulty int) (models.Question, error) {
+// Add 新增一題，回傳含編號的完整題目。credit 是示範圖的出處，可以留空
+func (s *QuestionStore) Add(text string, mode models.GameMode, category string, difficulty int, credit string) (models.Question, error) {
 	cleaned := sanitizeQuestionText(text)
 	if cleaned == "" {
 		return models.Question{}, ErrQuestionTextRequired
 	}
 
-	if mode != models.ModeGroup {
-		mode = models.ModeSolo
-	}
+	mode = models.ParseMode(string(mode))
 	if difficulty != 2 {
 		difficulty = 1
 	}
@@ -237,6 +254,7 @@ func (s *QuestionStore) Add(text string, mode models.GameMode, category string, 
 		Difficulty: difficulty,
 		Mode:       mode,
 		IsCustom:   true,
+		Credit:     sanitizeCredit(credit),
 	}
 
 	s.custom = append(s.custom, question)
@@ -250,8 +268,88 @@ func (s *QuestionStore) Add(text string, mode models.GameMode, category string, 
 	return question, nil
 }
 
+// QuestionDraft 批次匯入時的一題（還沒有編號）
+type QuestionDraft struct {
+	Text       string
+	Mode       models.GameMode
+	Category   string
+	Difficulty int
+	Credit     string
+}
+
+// ImportedQuestion 匯入後的結果。Created 為 false 表示題庫裡本來就有這題，這次只是更新
+type ImportedQuestion struct {
+	Question models.Question
+	Created  bool
+}
+
+// Import 批次匯入題目，整批只存一次檔。回傳的順序與 drafts 相同，
+// 題目文字是空的那幾筆會被跳過（Question.ID 為 0）。
+//
+// 以「模式 + 題目文字」判斷是不是同一題：已經有的就更新分類、難度與出處，
+// 編號不變。這樣同一包題目重複匯入不會長出一堆重複題，
+// 圖片也會蓋回同一個編號上。
+func (s *QuestionStore) Import(drafts []QuestionDraft) ([]ImportedQuestion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	beforeCustom := append([]models.Question(nil), s.custom...)
+	beforeNextID := s.nextID
+
+	type key struct {
+		mode models.GameMode
+		text string
+	}
+	index := make(map[key]int, len(s.custom))
+	for i, q := range s.custom {
+		index[key{q.Mode, q.Text}] = i
+	}
+
+	out := make([]ImportedQuestion, len(drafts))
+	for n, draft := range drafts {
+		text := sanitizeQuestionText(draft.Text)
+		if text == "" {
+			continue
+		}
+		mode := models.ParseMode(string(draft.Mode))
+		difficulty := 1
+		if draft.Difficulty == 2 {
+			difficulty = 2
+		}
+
+		if i, exists := index[key{mode, text}]; exists {
+			s.custom[i].Category = normalizeCategory(draft.Category, mode)
+			s.custom[i].Difficulty = difficulty
+			s.custom[i].Credit = sanitizeCredit(draft.Credit)
+			out[n] = ImportedQuestion{Question: s.custom[i]}
+			continue
+		}
+
+		question := models.Question{
+			ID:         s.nextID,
+			Text:       text,
+			Category:   normalizeCategory(draft.Category, mode),
+			Difficulty: difficulty,
+			Mode:       mode,
+			IsCustom:   true,
+			Credit:     sanitizeCredit(draft.Credit),
+		}
+		s.nextID++
+		index[key{mode, text}] = len(s.custom)
+		s.custom = append(s.custom, question)
+		out[n] = ImportedQuestion{Question: question, Created: true}
+	}
+
+	if err := s.saveLocked(); err != nil {
+		s.custom = beforeCustom
+		s.nextID = beforeNextID
+		return nil, err
+	}
+	return out, nil
+}
+
 // Update 修改自訂題目的內容
-func (s *QuestionStore) Update(id int, text, category string, difficulty int) (models.Question, error) {
+func (s *QuestionStore) Update(id int, text, category string, difficulty int, credit string) (models.Question, error) {
 	cleaned := sanitizeQuestionText(text)
 	if cleaned == "" {
 		return models.Question{}, ErrQuestionTextRequired
@@ -271,6 +369,7 @@ func (s *QuestionStore) Update(id int, text, category string, difficulty int) (m
 		before := q
 		s.custom[i].Text = cleaned
 		s.custom[i].Category = normalizeCategory(category, q.Mode)
+		s.custom[i].Credit = sanitizeCredit(credit)
 		if difficulty == 2 {
 			s.custom[i].Difficulty = 2
 		} else {

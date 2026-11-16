@@ -45,6 +45,7 @@ export interface QuestionDraft {
   mode: GameMode
   category: string
   difficulty: number
+  credit: string
 }
 
 const ADMIN_TOKEN_KEY = 'beauty_admin_token'
@@ -140,4 +141,35 @@ export async function setQuestionDisabled(id: number, disabled: boolean) {
       body: JSON.stringify({ disabled }),
     }),
   )
+}
+
+// ── 題目包（題目 + 圖片的 zip）──────────────────────────────
+
+export interface PackImportResult {
+  added: number
+  updated: number
+  images: number
+  skipped: number
+  warnings: string[]
+}
+
+/** 匯入題目包：題庫裡沒有的新增，已經有的（同模式、同文字）更新並換圖 */
+export async function importPack(file: File): Promise<PackImportResult> {
+  const form = new FormData()
+  form.append('pack', file)
+
+  return unwrap(await fetch('/api/admin/pack', { method: 'POST', headers: adminHeaders(), body: form }))
+}
+
+/** 下載題目包，回傳檔案內容與伺服器建議的檔名。mode 不給就是全部自訂題 */
+export async function exportPack(mode?: GameMode): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(`/api/admin/pack${mode ? `?mode=${mode}` : ''}`, { headers: adminHeaders() })
+  if (res.status === 401) throw new Error('後台密碼不正確')
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({ error: '匯出失敗' }))
+    throw new Error(detail.error || '匯出失敗')
+  }
+
+  const encoded = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') ?? '')?.[1]
+  return { blob: await res.blob(), filename: encoded ? decodeURIComponent(encoded) : 'pack.zip' }
 }

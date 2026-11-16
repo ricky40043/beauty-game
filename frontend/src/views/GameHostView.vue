@@ -92,10 +92,16 @@ const exampleUrl = computed(() =>
   question.value ? `/api/questions/${question.value.questionId}/example` : '',
 )
 const showExample = computed(() => Boolean(exampleUrl.value) && !exampleFailed.value)
+/** 模仿模式：示範圖就是題目本身，要放大、而且評選時也要留在畫面上對照 */
+const imitating = computed(() => mode.value === 'imitate' && showExample.value)
+const referenceOpen = ref(false)
 
 watch(
   () => question.value?.questionId,
-  () => (exampleFailed.value = false),
+  () => {
+    exampleFailed.value = false
+    referenceOpen.value = false
+  },
 )
 
 const openLightbox = (index: number) => (lightboxIndex.value = index)
@@ -190,11 +196,33 @@ const isLastQuestion = computed(
           <span v-if="mode === 'group'" class="ml-2 rounded bg-blush-500/25 px-2 py-0.5">
             團體合體照
           </span>
+          <span v-else-if="mode === 'imitate'" class="ml-2 rounded bg-blush-500/25 px-2 py-0.5">
+            模仿表情
+          </span>
         </p>
-        <h1 class="mt-2 text-4xl font-black leading-tight lg:text-6xl">
+        <h1
+          class="mt-2 font-black leading-tight"
+          :class="imitating && status === 'shooting' ? 'text-3xl lg:text-5xl' : 'text-4xl lg:text-6xl'"
+        >
           {{ question?.text ?? '準備中…' }}
         </h1>
       </div>
+
+      <!-- 模仿模式收桌之後，原圖縮在題目旁邊讓主持人對照著選 -->
+      <button
+        v-if="imitating && status !== 'shooting'"
+        class="shrink-0 text-center"
+        title="點一下放大原圖"
+        @click="referenceOpen = true"
+      >
+        <img
+          :src="exampleUrl"
+          alt="這題要模仿的圖"
+          class="h-24 w-auto max-w-[9rem] rounded-xl object-contain ring-1 ring-white/20 lg:h-28"
+          @error="exampleFailed = true"
+        />
+        <p class="mt-1 text-[10px] text-slate-500">原圖 · 點一下放大</p>
+      </button>
 
       <div class="flex shrink-0 items-center gap-6">
         <div v-if="status === 'shooting' && !isPractice" class="text-center">
@@ -250,7 +278,20 @@ const isLastQuestion = computed(
     <section v-if="status === 'shooting'" class="mt-6 flex min-h-0 flex-1 flex-col justify-end gap-6">
       <div class="grid min-h-0 flex-1 place-items-center text-center">
         <!-- 示範圖放正中央；照片彈出層 z-50 會疊在它上面 -->
-        <figure v-if="showExample" class="flex max-h-full flex-col items-center">
+        <figure v-if="imitating" class="flex max-h-full min-h-0 flex-col items-center">
+          <p class="mb-2 text-sm font-semibold tracking-widest text-blush-200">👇 模仿這張圖的表情</p>
+          <img
+            :src="exampleUrl"
+            alt="這題要模仿的圖"
+            class="max-h-[52vh] w-auto max-w-full rounded-3xl object-contain shadow-2xl ring-1 ring-white/15"
+            @error="exampleFailed = true"
+          />
+          <figcaption v-if="question?.credit" class="mt-2 max-w-xl truncate text-[11px] text-slate-500">
+            圖片：{{ question.credit }}
+          </figcaption>
+        </figure>
+
+        <figure v-else-if="showExample" class="flex max-h-full flex-col items-center">
           <p class="mb-1 text-xs uppercase tracking-widest text-slate-500">參考站位</p>
           <img
             :src="exampleUrl"
@@ -258,6 +299,9 @@ const isLastQuestion = computed(
             class="max-h-[46vh] w-auto max-w-full opacity-90"
             @error="exampleFailed = true"
           />
+          <figcaption v-if="question?.credit" class="mt-1 max-w-xl truncate text-[11px] text-slate-500">
+            圖片：{{ question.credit }}
+          </figcaption>
         </figure>
 
         <div v-else-if="!submittedCount">
@@ -488,6 +532,17 @@ const isLastQuestion = computed(
 
     <!-- 照片一到就彈出，停 3 秒淡出，新的直接蓋上舊的 -->
     <PhotoPopupLayer v-if="status === 'shooting'" />
+
+    <!-- 模仿模式：評選時把原圖放大對照 -->
+    <div
+      v-if="referenceOpen && imitating"
+      class="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-slate-950/95 p-8"
+      @click="referenceOpen = false"
+    >
+      <img :src="exampleUrl" alt="這題要模仿的圖" class="max-h-[80vh] max-w-full rounded-3xl object-contain" />
+      <p v-if="question?.credit" class="text-xs text-slate-500">圖片：{{ question.credit }}</p>
+      <p class="text-sm text-slate-600">點任何地方關閉</p>
+    </div>
 
     <!-- QR 放大：房間太大時給遠一點的人掃 -->
     <div

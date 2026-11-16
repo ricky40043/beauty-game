@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useGameStore } from '@/stores/game'
 import { useSocketStore } from '@/stores/socket'
+import { MODE_TAGLINES } from '@/types'
 
 /**
  * 開始遊戲前播在主畫面的玩法說明：一頁一頁自動翻，內容照房間設定產生
@@ -38,6 +39,7 @@ interface Slide {
 }
 
 const isGroup = computed(() => mode.value === 'group')
+const isImitate = computed(() => mode.value === 'imitate')
 
 // 跟後端 game_service.go 的計分一致：得獎 100/80/60/40/20，第 6 名起 10 分
 const WIN_POINTS = [100, 80, 60, 40, 20]
@@ -57,18 +59,22 @@ const slides = computed<Slide[]>(() => {
     lines: [
       isGroup.value
         ? '看大螢幕的題目，全場一起入鏡拍合體照，比哪一張最美、最好笑！'
-        : '看大螢幕的題目，用手機拍照上傳，比誰最美、最好笑！',
+        : isImitate.value
+          ? '大螢幕會出現一張圖，用你的臉把上面的表情學起來，比誰模仿得最像、最好笑！'
+          : '看大螢幕的題目，用手機拍照上傳，比誰最美、最好笑！',
     ],
-    chips: [`共 ${totalQuestions.value} 題`, isGroup.value ? '團體模式 · 合體照' : '單人模式 · 各拍各的'],
+    chips: [`共 ${totalQuestions.value} 題`, MODE_TAGLINES[mode.value]],
     seconds: 7,
   })
 
   list.push({
     key: 'shoot',
     kicker: '第一步',
-    title: '題目出現，馬上拍！',
+    title: isImitate.value ? '圖片出現，馬上模仿！' : '題目出現，馬上拍！',
     lines: [
-      `每一題有 ${questionTimeLimit.value} 秒可以拍。`,
+      isImitate.value
+        ? `每一題有 ${questionTimeLimit.value} 秒，手機上也看得到那張圖，點一下可以放大。`
+        : `每一題有 ${questionTimeLimit.value} 秒可以拍。`,
       '按下快門就直接上傳，不滿意可以重拍，新的會蓋掉舊的。',
     ],
     chips: [],
@@ -121,7 +127,7 @@ const slides = computed<Slide[]>(() => {
     list.push({
       key: 'judge',
       kicker: '怎麼算分',
-      title: '主持人選出最美的',
+      title: isImitate.value ? '主持人選出最像的' : '主持人選出最美的',
       lines: [
         maxWinners.value > 0
           ? `時間到，主持人會選出前 ${maxWinners.value} 名。`

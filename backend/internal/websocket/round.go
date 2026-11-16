@@ -21,6 +21,7 @@ func (h *Hub) questionPayload(room *models.Room, q models.Question) map[string]a
 		"text":            q.Text,
 		"category":        q.Category,
 		"difficulty":      q.Difficulty,
+		"credit":          q.Credit,
 		"mode":            room.Mode,
 		"questionIndex":   room.CurrentQuestion,
 		"questionNum":     room.CurrentQuestion + 1,

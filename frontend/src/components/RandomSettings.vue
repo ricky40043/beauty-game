@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { CATEGORY_LABELS, SOLO_CATEGORIES, type GameMode } from '@/types'
+import { computed } from 'vue'
+import { CATEGORY_LABELS, categoriesFor, type GameMode } from '@/types'
 
 /** 隨機抽題的設定（題數、分類、難度），建房與大廳共用 */
-defineProps<{ mode: GameMode }>()
+const props = defineProps<{ mode: GameMode }>()
+
+const options = computed(() => categoriesFor(props.mode))
 
 const total = defineModel<number>('total', { required: true })
 const categories = defineModel<string[]>('categories', { required: true })
@@ -29,14 +32,14 @@ const toggleCategory = (category: string) => {
       />
     </label>
 
-    <div v-if="mode === 'solo'">
+    <div v-if="options.length">
       <span class="text-sm text-slate-300">題目分類</span>
       <span class="ml-2 text-xs text-slate-500">
         {{ categories.length ? '勾選的分類會平均出題' : '不勾就是全部分類一起抽' }}
       </span>
       <div class="mt-2 flex flex-wrap gap-2">
         <button
-          v-for="category in SOLO_CATEGORIES"
+          v-for="category in options"
           :key="category"
           class="rounded-full px-3 py-1.5 text-xs font-medium transition"
           :class="
@@ -51,7 +54,8 @@ const toggleCategory = (category: string) => {
       </div>
     </div>
 
-    <div class="flex gap-2">
+    <!-- 模仿題沒有分難度 -->
+    <div v-if="mode !== 'imitate'" class="flex gap-2">
       <button
         class="flex-1 rounded-xl px-3 py-2 text-xs font-medium transition"
         :class="difficulty === 'basic' ? 'bg-white/15 text-white' : 'bg-white/5 text-slate-400 hover:bg-white/10'"

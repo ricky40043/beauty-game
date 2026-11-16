@@ -49,6 +49,24 @@ const leave = () => {
 
 const canShoot = computed(() => status.value === 'shooting')
 
+// 模仿模式：要學的那張圖手機上也要看得到，不然坐得離主畫面遠的人只能憑印象。
+// 跟主畫面一樣直接載入，沒圖（404）就收起來。
+const referenceFailed = ref(false)
+const referenceOpen = ref(false)
+const referenceUrl = computed(() =>
+  mode.value === 'imitate' && question.value && !isPractice.value
+    ? `/api/questions/${question.value.questionId}/example`
+    : '',
+)
+const showReference = computed(() => Boolean(referenceUrl.value) && !referenceFailed.value)
+watch(
+  () => question.value?.questionId,
+  () => {
+    referenceFailed.value = false
+    referenceOpen.value = false
+  },
+)
+
 /** 這一題要投票（試玩不投） */
 const voting = computed(() => voteMode.value && !isPractice.value)
 /** 拍照中可以在「拍照」與「投票」兩個分頁之間切換；交完照片自動切到投票 */
@@ -127,6 +145,9 @@ const submit = async (blob: Blob) => {
               <span v-if="mode === 'group'" class="rounded bg-blush-500/25 px-1.5 py-0.5">
                 合體照
               </span>
+              <span v-else-if="mode === 'imitate'" class="rounded bg-blush-500/25 px-1.5 py-0.5">
+                模仿
+              </span>
             </template>
             <span v-else>等待下一題…</span>
           </p>
@@ -196,6 +217,24 @@ const submit = async (blob: Blob) => {
         ✅ 已上傳，再拍一張就會蓋掉舊的
       </p>
 
+      <!-- 模仿模式：原圖縮在相機上方，點一下放大看細節 -->
+      <button
+        v-if="showReference"
+        class="mb-1.5 flex shrink-0 items-center gap-3 rounded-2xl bg-white/5 p-1.5 text-left active:bg-white/10"
+        @click="referenceOpen = true"
+      >
+        <img
+          :src="referenceUrl"
+          alt="這題要模仿的圖"
+          class="h-24 w-24 shrink-0 rounded-xl bg-slate-900 object-contain"
+          @error="referenceFailed = true"
+        />
+        <span class="min-w-0">
+          <span class="block text-sm font-bold text-blush-200">🎭 模仿這張圖的表情</span>
+          <span class="mt-0.5 block text-xs text-slate-400">點一下放大看清楚</span>
+        </span>
+      </button>
+
       <CameraCapture ref="camera" class="min-h-0 flex-1" :busy="uploading" @submit="submit" />
     </section>
 
@@ -259,6 +298,19 @@ const submit = async (blob: Blob) => {
     <section v-else class="flex min-h-0 flex-1 items-center justify-center text-sm text-slate-400">
       等主持人操作…
     </section>
+
+    <!-- 模仿模式：放大原圖 -->
+    <div
+      v-if="referenceOpen && showReference"
+      class="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-3 bg-slate-950/95 p-4"
+      @click="referenceOpen = false"
+    >
+      <img :src="referenceUrl" alt="這題要模仿的圖" class="max-h-[78dvh] max-w-full rounded-2xl object-contain" />
+      <p v-if="question?.credit" class="max-w-full truncate text-[10px] text-slate-500">
+        圖片：{{ question.credit }}
+      </p>
+      <p class="text-sm text-slate-400">點任何地方回去拍照</p>
+    </div>
 
     <!-- 選單：看自己的資料，以及遊戲中離開房間 -->
     <div

@@ -147,6 +147,10 @@ func setupRoutes(
 			admin.PUT("/questions/:questionId", example.UpdateQuestion)
 			admin.DELETE("/questions/:questionId", example.DeleteQuestion)
 			admin.POST("/questions/:questionId/disabled", example.SetQuestionDisabled)
+
+			// 題目包：題目 + 圖片打成一個 zip，整批匯出／匯入
+			admin.GET("/pack", example.ExportPack)
+			admin.POST("/pack", example.ImportPack)
 		}
 	}
 

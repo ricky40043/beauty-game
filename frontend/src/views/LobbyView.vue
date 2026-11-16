@@ -12,6 +12,14 @@ import VoteSettingsField from '@/components/VoteSettingsField.vue'
 import { useGameStore } from '@/stores/game'
 import { useSocketStore } from '@/stores/socket'
 import { useUIStore } from '@/stores/ui'
+import { MODE_TAGLINES, categoriesFor, type GameMode } from '@/types'
+
+/** 玩家手機在大廳等待時看到的提示 */
+const LOBBY_HINTS: Record<GameMode, string> = {
+  solo: '單人模式：等等各拍各的',
+  group: '團體模式：等等要一起入鏡拍合照',
+  imitate: '模仿模式：等等要學主畫面圖片上的表情',
+}
 
 const game = useGameStore()
 const socket = useSocketStore()
@@ -130,7 +138,7 @@ const saveRandom = () => {
   socket.updateSettings({
     questionMode: 'random',
     totalQuestions: draftTotal.value,
-    categories: mode.value === 'solo' ? draftCategories.value : [],
+    categories: draftCategories.value.filter((c) => categoriesFor(mode.value).includes(c)),
     difficulty: draftDifficulty.value,
     ...sharedDrafts(),
   })
@@ -206,7 +214,7 @@ const confirmRename = () => {
       <div>
         <h1 class="text-3xl font-black lg:text-4xl">💄 今日我最美</h1>
         <p class="mt-1 text-sm text-slate-400">
-          {{ mode === 'group' ? '團體模式 · 合體照' : '單人模式 · 各拍各的' }}
+          {{ MODE_TAGLINES[mode] }}
           · 共 {{ totalQuestions }} 題 · 每題 {{ questionTimeLimit }} 秒
         </p>
       </div>
@@ -414,7 +422,7 @@ const confirmRename = () => {
       <p class="text-sm text-slate-400">房號 {{ roomId }}</p>
       <h1 class="mt-1 text-2xl font-black">等主持人開始…</h1>
       <p class="mt-2 text-sm text-slate-400">
-        {{ mode === 'group' ? '團體模式：等等要一起入鏡拍合照' : '單人模式：等等各拍各的' }}
+        {{ LOBBY_HINTS[mode] }}
       </p>
     </header>
 

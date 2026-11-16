@@ -34,6 +34,8 @@ type testServer struct {
 	http   *httptest.Server
 	wsURL  string
 	photos *storage.PhotoStore
+	// questions 後台題庫。模仿模式沒有內建題，測試要自己先塞
+	questions *services.QuestionStore
 }
 
 func newTestServer(t *testing.T) *testServer {
@@ -72,9 +74,10 @@ func newTestServer(t *testing.T) *testServer {
 	t.Cleanup(srv.Close)
 
 	return &testServer{
-		http:   srv,
-		wsURL:  "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws",
-		photos: photoStore,
+		http:      srv,
+		wsURL:     "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws",
+		photos:    photoStore,
+		questions: questionStore,
 	}
 }
 
@@ -1429,5 +1432,80 @@ func TestIntroAndPracticeText(t *testing.T) {
 	}
 	if intro, _ := created2["introEnabled"].(bool); intro {
 		t.Fatal("沒勾說明時 introEnabled 應為 false")
+	}
+}
+
+// TestImitateModeFlow 模仿模式：題目全部來自後台題庫，每個人各交一張、
+// 全員交完就自動收桌（跟單人一樣），而且得獎不會像團體模式那樣全員加分。
+func TestImitateModeFlow(t *testing.T) {
+	srv := newTestServer(t)
+
+	texts := map[string]bool{}
+	for _, text := range []string{"模仿魯夫的招牌大笑", "模仿孟克的吶喊", "模仿驚訝的貓"} {
+		if _, err := srv.questions.Add(text, models.ModeImitate, models.CategoryImAnime, 1, "圖片出處"); err != nil {
+			t.Fatalf("新增模仿題失敗: %v", err)
+		}
+		texts[text] = true
+	}
+
+	host := srv.dial(t)
+	host.send("CREATE_ROOM", map[string]any{
+		"hostName": "主持人", "mode": "imitate",
+		"totalQuestions": 2, "questionTimeLimit": 30, "questionMode": "random",
+	})
+	created := host.await("ROOM_CREATED")
+	roomID, _ := created["roomId"].(string)
+	if created["mode"] != "imitate" {
+		t.Fatalf("房間模式應該是 imitate，實際 %v", created["mode"])
+	}
+
+	players := make([]*conn, 2)
+	for i := range players {
+		players[i] = srv.dial(t)
+		players[i].send("JOIN_ROOM", map[string]any{"roomId": roomID})
+		players[i].await("JOIN_SUCCESS")
+	}
+
+	host.send("START_GAME", map[string]any{})
+	question := host.await("NEW_QUESTION")
+	if text, _ := question["text"].(string); !texts[text] {
+		t.Fatalf("模仿模式抽到不是後台題庫的題目：%v", question["text"])
+	}
+	if id, _ := question["questionId"].(float64); int(id) < services.CustomQuestionIDBase {
+		t.Fatalf("模仿題應該是後台自訂題（編號 %d 起），實際 %v", services.CustomQuestionIDBase, question["questionId"])
+	}
+	if question["credit"] != "圖片出處" {
+		t.Fatalf("題目要帶上圖片出處，實際 %v", question["credit"])
+	}
+
+	photoIDs := make([]string, 0, 2)
+	for _, p := range players {
+		photoID := srv.uploadPhoto(t, roomID)
+		p.send("SUBMIT_PHOTO", map[string]any{"photoId": photoID})
+		p.await("PHOTO_ACCEPTED")
+		photoIDs = append(photoIDs, photoID)
+	}
+
+	// 兩個人都交了就該自動收桌，不用等倒數
+	closed := host.await("ROUND_CLOSED")
+	if total, _ := closed["totalPhotos"].(float64); int(total) != 2 {
+		t.Fatalf("應該收到 2 張照片，實際 %v", closed["totalPhotos"])
+	}
+
+	host.send("PICK_WINNERS", map[string]any{"photoIds": photoIDs[:1]})
+	result := host.await("ROUND_RESULT")
+
+	scores, _ := result["scores"].([]any)
+	if len(scores) != 2 {
+		t.Fatalf("應該有 2 位玩家的分數，實際 %d", len(scores))
+	}
+	first, _ := scores[0].(map[string]any)
+	second, _ := scores[1].(map[string]any)
+	// 冠軍：參與 10 + 速度 15 + 得獎 100；沒得獎的只有參與 10 + 速度 10，沒有團體加分
+	if s, _ := first["score"].(float64); int(s) != 125 {
+		t.Fatalf("冠軍應得 125 分，實際 %v", first["score"])
+	}
+	if s, _ := second["score"].(float64); int(s) != 20 {
+		t.Fatalf("沒得獎的人應得 20 分，實際 %v", second["score"])
 	}
 }

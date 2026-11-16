@@ -46,10 +46,7 @@ func NewRoomService(cfg *config.Config, questions *QuestionService) *RoomService
 
 // CreateRoom 依建房參數開一間房。題目在這時候就決定好順序。
 func (s *RoomService) CreateRoom(req models.CreateRoomRequest) (*models.Room, error) {
-	mode := models.ModeSolo
-	if req.Mode == models.ModeGroup {
-		mode = models.ModeGroup
-	}
+	mode := models.ParseMode(string(req.Mode))
 
 	timeLimit := req.QuestionTimeLimit
 	if timeLimit < 15 {

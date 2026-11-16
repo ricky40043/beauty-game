@@ -98,7 +98,7 @@ func (h *ExampleHandler) List(c *gin.Context) {
 	// 後台要看得到被停用的題目才能重新啟用，所以這裡不能用 GetBank
 	// （它已經把停用的濾掉了），改成列出全部再標記狀態。
 	out := make([]item, 0, 120)
-	for _, mode := range []models.GameMode{models.ModeGroup, models.ModeSolo} {
+	for _, mode := range []models.GameMode{models.ModeImitate, models.ModeGroup, models.ModeSolo} {
 		all := append(services.AllQuestions(mode), h.questionStore().Custom(mode)...)
 		for _, q := range all {
 			hasCustom := h.store.Has(q.ID)
@@ -195,6 +195,7 @@ type questionPayload struct {
 	Mode       models.GameMode `json:"mode"`
 	Category   string          `json:"category"`
 	Difficulty int             `json:"difficulty"`
+	Credit     string          `json:"credit"`
 }
 
 // questionStore 後台自訂題目的儲存（跟示範圖的 h.store 是兩回事）
@@ -210,7 +211,7 @@ func (h *ExampleHandler) CreateQuestion(c *gin.Context) {
 		return
 	}
 
-	question, err := h.questionStore().Add(req.Text, req.Mode, req.Category, req.Difficulty)
+	question, err := h.questionStore().Add(req.Text, req.Mode, req.Category, req.Difficulty, req.Credit)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -232,7 +233,7 @@ func (h *ExampleHandler) UpdateQuestion(c *gin.Context) {
 		return
 	}
 
-	question, err := h.questionStore().Update(id, req.Text, req.Category, req.Difficulty)
+	question, err := h.questionStore().Update(id, req.Text, req.Category, req.Difficulty, req.Credit)
 	if err != nil {
 		c.JSON(questionErrorStatus(err), gin.H{"error": err.Error()})
 		return

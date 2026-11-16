@@ -135,8 +135,13 @@ func init() {
 // AllQuestions 依模式取得完整題庫（給前端題目選擇器用）
 func AllQuestions(mode models.GameMode) []models.Question {
 	src := soloQuestions
-	if mode == models.ModeGroup {
+	switch mode {
+	case models.ModeGroup:
 		src = groupQuestions
+	case models.ModeImitate:
+		// 模仿模式的題目都帶圖，而角色圖有版權、不能編進執行檔，
+		// 所以這個模式沒有內建題，全部靠後台新增或匯入題目包
+		src = nil
 	}
 
 	out := make([]models.Question, len(src))

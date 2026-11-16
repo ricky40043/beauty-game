@@ -23,13 +23,10 @@ func NewAPIHandler(rooms *services.RoomService, questions *services.QuestionServ
 	return &APIHandler{rooms: rooms, questions: questions, hub: hub}
 }
 
-// GetQuestions GET /api/questions?mode=solo|group
+// GetQuestions GET /api/questions?mode=solo|group|imitate
 // 給建房頁的題目選擇器列出完整題庫
 func (h *APIHandler) GetQuestions(c *gin.Context) {
-	mode := models.ModeSolo
-	if c.Query("mode") == string(models.ModeGroup) {
-		mode = models.ModeGroup
-	}
+	mode := models.ParseMode(c.Query("mode"))
 
 	questions := h.questions.GetBank(mode)
 	c.JSON(http.StatusOK, gin.H{

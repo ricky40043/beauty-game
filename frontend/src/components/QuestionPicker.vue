@@ -281,6 +281,14 @@ const label = (category: string) =>
             >
               {{ selectedSet.has(q.id) ? '✓' : '' }}
             </span>
+            <!-- 模仿題靠圖認題目，直接把縮圖放在清單上 -->
+            <img
+              v-if="mode === 'imitate'"
+              :src="`/api/questions/${q.id}/example`"
+              alt=""
+              loading="lazy"
+              class="h-10 w-10 shrink-0 rounded-lg bg-slate-900 object-cover"
+            />
             <span class="flex-1 text-sm leading-snug">{{ q.text }}</span>
             <span class="shrink-0 rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
               {{ CATEGORY_LABELS[q.category] ?? q.category }}{{ q.difficulty === 2 ? ' · 進階' : '' }}

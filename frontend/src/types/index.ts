@@ -1,4 +1,4 @@
-export type GameMode = 'solo' | 'group'
+export type GameMode = 'solo' | 'group' | 'imitate'
 
 export type RoomStatus =
   | 'waiting'
@@ -16,6 +16,8 @@ export interface Question {
   difficulty: number
   mode: GameMode
   isCustom: boolean
+  /** 示範圖的出處（作者／授權），會顯示在圖片下方 */
+  credit?: string
 }
 
 export interface Player {
@@ -83,6 +85,7 @@ export interface CurrentQuestion {
   totalQuestions: number
   timeLimit: number
   isPractice?: boolean
+  credit?: string
 }
 
 export interface WebSocketMessage {
@@ -132,6 +135,20 @@ export interface RoomSetup {
 export const PRACTICE_PRESETS: Record<GameMode, string[]> = {
   solo: ['比出小愛心', '踩到狗大便時的表情'],
   group: ['全員一起比 YA'],
+  imitate: ['做出你最驚訝的表情', '模仿一隻生氣的貓'],
+}
+
+export const MODE_LABELS: Record<GameMode, string> = {
+  solo: '單人',
+  group: '團體',
+  imitate: '模仿',
+}
+
+/** 大廳與玩法說明用的一句話模式介紹 */
+export const MODE_TAGLINES: Record<GameMode, string> = {
+  solo: '單人模式 · 各拍各的',
+  group: '團體模式 · 合體照',
+  imitate: '模仿模式 · 學圖上的表情',
 }
 
 /** 主畫面正在播玩法說明時，轉播給玩家手機的頁次 */
@@ -154,6 +171,13 @@ export const SOLO_CATEGORIES = [
   'christmas',
 ]
 
+/** 模仿模式的四個分類（跟後端 models.ImitateCategories 一致） */
+export const IMITATE_CATEGORIES = ['im_classic', 'im_anime', 'im_star', 'im_surprise']
+
+/** 隨機抽題時這個模式可以勾的分類；團體題只有一類，不用選 */
+export const categoriesFor = (mode: GameMode): string[] =>
+  mode === 'solo' ? SOLO_CATEGORIES : mode === 'imitate' ? IMITATE_CATEGORIES : []
+
 /** 主畫面題目上方的分類小標籤用 */
 export const CATEGORY_EMOJI: Record<string, string> = {
   expression: '😆',
@@ -168,6 +192,10 @@ export const CATEGORY_EMOJI: Record<string, string> = {
   christmas: '🎄',
   group: '👯',
   custom: '✏️',
+  im_classic: '🖼️',
+  im_anime: '🦸',
+  im_star: '🌟',
+  im_surprise: '😱',
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -183,4 +211,8 @@ export const CATEGORY_LABELS: Record<string, string> = {
   christmas: '聖誕市集',
   group: '團體',
   custom: '自訂',
+  im_classic: '經典表情篇',
+  im_anime: '動漫篇',
+  im_star: '明星篇',
+  im_surprise: '驚訝表情篇',
 }

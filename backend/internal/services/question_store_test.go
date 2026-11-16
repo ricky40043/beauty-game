@@ -25,7 +25,7 @@ func TestAddQuestionPersists(t *testing.T) {
 		t.Fatalf("建立失敗: %v", err)
 	}
 
-	created, err := store.Add("拍一張你最得意的表情", models.ModeSolo, models.CategoryExpression, 2)
+	created, err := store.Add("拍一張你最得意的表情", models.ModeSolo, models.CategoryExpression, 2, "")
 	if err != nil {
 		t.Fatalf("新增失敗: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestAddQuestionPersists(t *testing.T) {
 func TestAddQuestionValidation(t *testing.T) {
 	store := newStore(t)
 
-	if _, err := store.Add("   ", models.ModeSolo, "", 1); err == nil {
+	if _, err := store.Add("   ", models.ModeSolo, "", 1, ""); err == nil {
 		t.Fatal("空白題目不該被接受")
 	}
 
@@ -63,7 +63,7 @@ func TestAddQuestionValidation(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		long += "題"
 	}
-	created, err := store.Add(long, models.ModeGroup, "", 1)
+	created, err := store.Add(long, models.ModeGroup, "", 1, "")
 	if err != nil {
 		t.Fatalf("新增失敗: %v", err)
 	}
@@ -80,9 +80,9 @@ func TestAddQuestionValidation(t *testing.T) {
 func TestUpdateAndDeleteCustom(t *testing.T) {
 	store := newStore(t)
 
-	created, _ := store.Add("原本的題目", models.ModeSolo, models.CategoryPose, 1)
+	created, _ := store.Add("原本的題目", models.ModeSolo, models.CategoryPose, 1, "")
 
-	updated, err := store.Update(created.ID, "改過的題目", models.CategoryObject, 2)
+	updated, err := store.Update(created.ID, "改過的題目", models.CategoryObject, 2, "")
 	if err != nil {
 		t.Fatalf("修改失敗: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestBuiltinCannotBeEditedOrDeleted(t *testing.T) {
 	store := newStore(t)
 
 	const builtinID = 1001
-	if _, err := store.Update(builtinID, "想改內建題", "", 1); err == nil {
+	if _, err := store.Update(builtinID, "想改內建題", "", 1, ""); err == nil {
 		t.Fatal("內建題不該可以修改")
 	}
 	if err := store.Delete(builtinID); err == nil {
@@ -126,14 +126,14 @@ func TestBuiltinCannotBeEditedOrDeleted(t *testing.T) {
 func TestIDsDoNotCollideAfterDelete(t *testing.T) {
 	store := newStore(t)
 
-	first, _ := store.Add("第一題", models.ModeSolo, "", 1)
-	second, _ := store.Add("第二題", models.ModeSolo, "", 1)
+	first, _ := store.Add("第一題", models.ModeSolo, "", 1, "")
+	second, _ := store.Add("第二題", models.ModeSolo, "", 1, "")
 
 	if err := store.Delete(second.ID); err != nil {
 		t.Fatalf("刪除失敗: %v", err)
 	}
 
-	third, _ := store.Add("第三題", models.ModeSolo, "", 1)
+	third, _ := store.Add("第三題", models.ModeSolo, "", 1, "")
 	if third.ID == second.ID {
 		t.Fatalf("刪除後新增不該重用編號 %d", third.ID)
 	}
@@ -149,7 +149,7 @@ func TestServiceMergesCustomAndSkipsDisabled(t *testing.T) {
 
 	builtinCount := len(services.AllQuestions(models.ModeGroup))
 
-	added, _ := store.Add("全體比出勝利手勢", models.ModeGroup, "", 1)
+	added, _ := store.Add("全體比出勝利手勢", models.ModeGroup, "", 1, "")
 
 	bank := svc.GetBank(models.ModeGroup)
 	if len(bank) != builtinCount+1 {
@@ -186,7 +186,7 @@ func TestBuildCustomAcceptsCustomQuestions(t *testing.T) {
 	store := newStore(t)
 	svc := services.NewQuestionService(store)
 
-	added, _ := store.Add("後台加的題目", models.ModeSolo, "", 1)
+	added, _ := store.Add("後台加的題目", models.ModeSolo, "", 1, "")
 	builtin := services.AllQuestions(models.ModeSolo)[0]
 
 	got := svc.BuildCustom(models.ModeSolo, []int{added.ID, builtin.ID}, nil)
@@ -236,5 +236,100 @@ func TestBuildRandomBalancesCategories(t *testing.T) {
 		if len(counts) != len(cats) {
 			t.Fatalf("不應該抽到沒勾的分類，實際 %v", counts)
 		}
+	}
+}
+
+// TestImitateQuestionsAreCustomOnly 模仿模式沒有內建題，題庫完全來自後台，
+// 分類也只會落在模仿專用的那四個
+func TestImitateQuestionsAreCustomOnly(t *testing.T) {
+	store := newStore(t)
+	svc := services.NewQuestionService(store)
+
+	if got := svc.GetBank(models.ModeImitate); len(got) != 0 {
+		t.Fatalf("還沒匯入題目時模仿題庫應該是空的，實際 %d 題", len(got))
+	}
+
+	anime, err := store.Add("模仿魯夫的招牌大笑", models.ModeImitate, models.CategoryImAnime, 1, "  © 尾田栄一郎\n集英社 ")
+	if err != nil {
+		t.Fatalf("新增失敗: %v", err)
+	}
+	if anime.Mode != models.ModeImitate || anime.Category != models.CategoryImAnime {
+		t.Fatalf("模式或分類被改掉了：%+v", anime)
+	}
+	if anime.Credit != "© 尾田栄一郎 集英社" {
+		t.Fatalf("出處應該去掉換行與頭尾空白，實際 %q", anime.Credit)
+	}
+
+	// 拍照題的分類在模仿模式沒有意義，要收進預設的經典表情篇
+	other, _ := store.Add("模仿蒙娜麗莎的微笑", models.ModeImitate, models.CategoryExpression, 1, "")
+	if other.Category != models.CategoryImClassic {
+		t.Fatalf("不認得的分類應該歸到 %s，實際 %s", models.CategoryImClassic, other.Category)
+	}
+
+	if got := svc.GetBank(models.ModeImitate); len(got) != 2 {
+		t.Fatalf("模仿題庫應該有 2 題，實際 %d", len(got))
+	}
+	for _, q := range svc.GetBank(models.ModeSolo) {
+		if q.Mode == models.ModeImitate {
+			t.Fatalf("模仿題不該混進單人題庫：%+v", q)
+		}
+	}
+
+	// 只勾動漫篇就只會抽到動漫篇
+	for _, q := range svc.BuildRandom(models.ModeImitate, 4, "mixed", []string{models.CategoryImAnime}, nil) {
+		if q.ID != anime.ID {
+			t.Fatalf("勾了動漫篇卻抽到 %+v", q)
+		}
+	}
+}
+
+// TestImportIsIdempotent 同一包題目匯入兩次不會長出重複題，編號也不變（圖片才會蓋回同一張）
+func TestImportIsIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	store, err := services.NewQuestionStore(dir)
+	if err != nil {
+		t.Fatalf("建立失敗: %v", err)
+	}
+
+	drafts := []services.QuestionDraft{
+		{Text: "模仿孟克的吶喊", Mode: models.ModeImitate, Category: models.CategoryImSurprise, Credit: "Edvard Munch"},
+		{Text: "   "},
+		{Text: "模仿卓別林的微笑", Mode: models.ModeImitate, Category: models.CategoryImStar},
+	}
+
+	first, err := store.Import(drafts)
+	if err != nil {
+		t.Fatalf("匯入失敗: %v", err)
+	}
+	if !first[0].Created || !first[2].Created {
+		t.Fatal("第一次匯入應該都是新增")
+	}
+	if first[1].Question.ID != 0 {
+		t.Fatal("空白題目應該被跳過")
+	}
+
+	drafts[0].Credit = "孟克（公有領域）"
+	drafts[0].Category = models.CategoryImClassic
+	second, err := store.Import(drafts)
+	if err != nil {
+		t.Fatalf("第二次匯入失敗: %v", err)
+	}
+	if second[0].Created || second[2].Created {
+		t.Fatal("第二次匯入應該是更新，不是新增")
+	}
+	if second[0].Question.ID != first[0].Question.ID {
+		t.Fatalf("重複匯入編號不該變：%d → %d", first[0].Question.ID, second[0].Question.ID)
+	}
+
+	reopened, err := services.NewQuestionStore(dir)
+	if err != nil {
+		t.Fatalf("重開失敗: %v", err)
+	}
+	got := reopened.Custom(models.ModeImitate)
+	if len(got) != 2 {
+		t.Fatalf("重開後應該剩 2 題，實際 %d", len(got))
+	}
+	if got[0].Credit != "孟克（公有領域）" || got[0].Category != models.CategoryImClassic {
+		t.Fatalf("重複匯入應該更新出處與分類，實際 %+v", got[0])
 	}
 }

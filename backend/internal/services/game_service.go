@@ -339,13 +339,13 @@ func voteCountsLocked(room *models.Room) map[string]int {
 	return counts
 }
 
-// AllPlayersSubmitted 單人模式下，線上玩家是否都投稿完了
+// AllPlayersSubmitted 每人各交一張的模式（單人、模仿）下，線上玩家是否都投稿完了
 func (s *GameService) AllPlayersSubmitted(room *models.Room) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	// 試玩不自動收桌：讓每個人都有機會試拍，由房主決定何時開始
-	if room.InPractice || room.Mode != models.ModeSolo {
+	if room.InPractice || !room.Mode.IsIndividual() {
 		return false
 	}
 
