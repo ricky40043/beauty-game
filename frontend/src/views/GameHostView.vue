@@ -277,13 +277,17 @@ const isLastQuestion = computed(
     <!-- 拍照中 -->
     <section v-if="status === 'shooting'" class="mt-6 flex min-h-0 flex-1 flex-col justify-end gap-6">
       <div class="grid min-h-0 flex-1 place-items-center text-center">
-        <!-- 示範圖放正中央；照片彈出層 z-50 會疊在它上面 -->
+        <!--
+          示範圖放正中央；照片彈出層 z-50 會疊在它上面。
+          高度除了 vh 上限還要扣掉上方題目列與下方按鈕列（合計約 26rem）：
+          筆電瀏覽器的可視高度常常只有 700px 左右，圖太高會把「跳過這一題」擠出畫面
+        -->
         <figure v-if="imitating" class="flex max-h-full min-h-0 flex-col items-center">
           <p class="mb-2 text-sm font-semibold tracking-widest text-blush-200">👇 模仿這張圖的表情</p>
           <img
             :src="exampleUrl"
             alt="這題要模仿的圖"
-            class="max-h-[52vh] w-auto max-w-full rounded-3xl object-contain shadow-2xl ring-1 ring-white/15"
+            class="max-h-[min(52vh,calc(100vh_-_26rem))] w-auto max-w-full rounded-3xl object-contain shadow-2xl ring-1 ring-white/15"
             @error="exampleFailed = true"
           />
           <figcaption v-if="question?.credit" class="mt-2 max-w-xl truncate text-[11px] text-slate-500">
@@ -296,7 +300,7 @@ const isLastQuestion = computed(
           <img
             :src="exampleUrl"
             alt="這題的參考站位示範圖"
-            class="max-h-[46vh] w-auto max-w-full opacity-90"
+            class="max-h-[min(46vh,calc(100vh_-_26rem))] w-auto max-w-full opacity-90"
             @error="exampleFailed = true"
           />
           <figcaption v-if="question?.credit" class="mt-1 max-w-xl truncate text-[11px] text-slate-500">

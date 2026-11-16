@@ -26,8 +26,10 @@ defineEmits<{ (e: 'open', index: number): void; (e: 'pick', playerId: string): v
 
 const heading = computed(() => props.title || `最快交卷的前 ${props.limit} 張`)
 
+// 還沒有人交卷時不畫預留格：格子是正方形、格數少時一格就幾百 px 高，
+// 整排空格會把下面的「跳過這一題」擠出畫面。有第一張之後才補上剩下的空格
 const emptySlots = computed(() =>
-  props.showSlots ? Math.max(0, props.limit - props.photos.length) : 0,
+  props.showSlots && props.photos.length ? Math.max(0, props.limit - props.photos.length) : 0,
 )
 
 // 前三名用獎牌，之後直接標名次，才不會被表情符號數量限制住
@@ -49,6 +51,7 @@ const dense = computed(() => props.limit > 10)
       而不是溢出成需要橫向捲動 —— 主畫面通常投在電視上，沒辦法捲。
     -->
     <ul
+      v-if="photos.length"
       class="grid gap-2"
       :style="{ gridTemplateColumns: `repeat(${Math.max(limit, photos.length)}, minmax(0, 1fr))` }"
     >
