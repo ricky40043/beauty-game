@@ -66,6 +66,18 @@ watch(code, (value) => {
   else roomInfo.value = null
 })
 
+// 同一個 /join 元件可能被路由重用；例如遊戲結束後再掃另一個 QR code，
+// props 會變但元件不會重新 mounted，必須同步更新房號，不能沿用舊房間。
+watch(
+  () => props.roomId,
+  (value) => {
+    if (!value) return
+    code.value = value.toUpperCase()
+    roomInfo.value = null
+    autoJoin.value = route.query.from !== 'orphan'
+  },
+)
+
 onMounted(() => {
   if (code.value.length === 6) checkRoom()
 })

@@ -116,6 +116,8 @@ export const useSocketStore = defineStore('socket', () => {
 
   /** joinRoom 改走接回流程時，接不回來要用的加入參數 */
   let pendingJoin: { roomId: string; playerName: string } | null = null
+  // 掃描新 QR code 時，舊房間的恢復回應可能晚到，不能覆蓋新房間。
+  let pendingRoomId = ''
 
   const openBlockingDialog = (title: string, message: string) => {
     if (blockingDialog.value) return
@@ -177,7 +179,7 @@ export const useSocketStore = defineStore('socket', () => {
       if (route.name === 'join' && session?.isHost) return
 
       // 有舊 session 就先問伺服器房間還在不在，再決定要不要重連
-      if (session?.roomId) {
+      if (session?.roomId && !(route.name === 'join' && routeRoomId && session.roomId !== routeRoomId)) {
         send('CHECK_ROOM', { roomId: session.roomId, playerId: session.playerId })
       }
     }
@@ -246,6 +248,8 @@ export const useSocketStore = defineStore('socket', () => {
         break
 
       case 'JOIN_SUCCESS':
+        if (pendingRoomId && data.roomId !== pendingRoomId) break
+        pendingRoomId = ''
         game.setRoom(data)
         game.setMe({
           playerId: data.playerId,
@@ -287,6 +291,7 @@ export const useSocketStore = defineStore('socket', () => {
         break
 
       case 'REJOIN_SUCCESS':
+        if (loadSession()?.roomId !== data.roomId) break
         handleRejoinSuccess(data)
         break
 
@@ -586,6 +591,7 @@ export const useSocketStore = defineStore('socket', () => {
    */
   const joinRoom = (roomId: string, playerName = '') => {
     const id = roomId.toUpperCase()
+    pendingRoomId = id
     const session = loadSession()
     if (session && !session.isHost && session.roomId === id && session.playerId) {
       pendingJoin = { roomId: id, playerName }
